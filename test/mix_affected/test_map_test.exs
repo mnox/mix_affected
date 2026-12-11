@@ -44,6 +44,14 @@ defmodule MixAffected.TestMapTest do
     # v2 entries have no :reads.
     File.write!(path, :erlang.term_to_binary({TestMap, 2, %{tests: %{}, impls: []}}))
     assert TestMap.read(path) == {:error, "unknown_format"}
+
+    # v3 impls have no protocol file.
+    File.write!(path, :erlang.term_to_binary({TestMap, 3, %{tests: %{}, impls: []}}))
+    assert TestMap.read(path) == {:error, "unknown_format"}
+
+    impls = [{"lib/a_impl.ex", "lib/a.ex"}]
+    File.write!(path, :erlang.term_to_binary({TestMap, 4, %{tests: %{}, impls: impls}}))
+    assert TestMap.read(path) == {:error, "unknown_format"}
   end
 
   test "a fresh VM that has loaded no other module of ours reads a map" do
@@ -66,7 +74,7 @@ defmodule MixAffected.TestMapTest do
 
     File.write!(
       path,
-      :erlang.term_to_binary({TestMap, 3, %{tests: %{@test => entry}, impls: []}})
+      :erlang.term_to_binary({TestMap, 4, %{tests: %{@test => entry}, impls: []}})
     )
 
     assert TestMap.read(path) == {:error, "unknown_format"}

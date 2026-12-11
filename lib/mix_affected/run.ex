@@ -7,8 +7,8 @@ defmodule MixAffected.Run do
   Fail-open rules: a global invalidation or an unmapped file is a full run
   (exit status 0); a graph or test map that cannot be built is a full run with
   exit status 2 (`graph_unavailable:<detail>`, `test_map_unavailable:<detail>`).
-  An affected protocol impl for a type outside the project is a full run
-  (`unmapped_file:<impl file>`).
+  An affected protocol impl for a type and a protocol both outside the project
+  is a full run (`unmapped_file:<impl file>`).
 
   An ignored file affects no source, but a test that reads it from the repo
   (its map `reads`) must still run: a change of only ignored files reads
@@ -214,16 +214,19 @@ defmodule MixAffected.Run do
     Enum.find(selected, &(MapSet.member?(stale, &1) or not Map.has_key?(entries, &1)))
   end
 
-  # Protocol dispatch is invisible to xref: the type an impl is for depends
-  # on the impl's file, so a changed impl affects the type's dependents.
+  # Protocol dispatch is invisible to xref: the type an impl is for, and the
+  # protocol every dispatch goes through, depend on the impl's file, so an
+  # affected impl affects the type's and the protocol's dependents.
   defp with_impls(nil, _impls), do: nil
 
   defp with_impls(graph, impls) do
     edges =
-      for {impl_file, for_file} <- impls,
-          is_binary(for_file) and for_file != impl_file,
-          Graph.member?(graph, impl_file) and Graph.member?(graph, for_file),
-          do: {for_file, impl_file, :runtime}
+      for {impl_file, for_file, protocol_file} <- impls,
+          dependent <- [for_file, protocol_file],
+          is_binary(dependent) and dependent != impl_file,
+          Graph.member?(graph, impl_file) and Graph.member?(graph, dependent),
+          uniq: true,
+          do: {dependent, impl_file, :runtime}
 
     Graph.put_edges(graph, edges)
   end
@@ -247,17 +250,19 @@ defmodule MixAffected.Run do
   end
 
   # An affected impl for a type outside the project (Integer, Any, a
-  # dependency's struct), or for a file the graph no longer has, may be
-  # dispatched to from anywhere.
+  # dependency's struct) of a protocol outside it (String.Chars, Enumerable),
+  # or whose files the graph no longer has, may be dispatched to from anywhere.
+  # A project protocol vouches for it: every dispatch calls the protocol.
   defp impls_vouched(_affected, _impls, nil), do: :ok
 
   defp impls_vouched(affected, impls, graph) do
     affected = MapSet.new(affected)
+    in_graph? = &(is_binary(&1) and Graph.member?(graph, &1))
 
     unvouched =
-      for {file, for_file} <- impls,
+      for {file, for_file, protocol_file} <- impls,
           MapSet.member?(affected, file),
-          not (is_binary(for_file) and Graph.member?(graph, for_file)),
+          not in_graph?.(for_file) and not in_graph?.(protocol_file),
           do: file
 
     case unvouched do

@@ -30,15 +30,18 @@ defmodule MixAffected.TestMap do
       (`MixAffected.TestMap.Ast.reads/3`)
 
   `:impls` lists the project's protocol implementations as
-  `{impl_file, for_file}`: protocol dispatch is a runtime lookup no xref edge
-  records, so selection treats the `for:` type's file as depending on the
-  impl file (`for_file` equals `impl_file` for an impl in its type's own file or
-  from `@derive`). `for_file` is `nil` when the type is not defined in the project
-  (`Integer`, `Any`, a dependency's struct): then nothing in the project can
-  vouch for who dispatches to it.
+  `{impl_file, for_file, protocol_file}`: protocol dispatch is a runtime lookup
+  no xref edge records, so selection treats both the `for:` type's file and
+  the protocol's file as depending on the impl file (`for_file` equals
+  `impl_file` for an impl in its type's own file or from `@derive`). Every
+  dispatch goes through the protocol module, so its dependents are everyone
+  who can reach the impl. `for_file` is `nil` when the type is not defined in
+  the project (`Integer`, `Any`, a dependency's struct) and `protocol_file` is
+  `nil` when the protocol is not (`Enumerable`, `String.Chars`): when both are
+  `nil`, nothing in the project can vouch for who dispatches to the impl.
   """
 
-  @version 3
+  @version 4
 
   @type path :: MixAffected.Graph.path()
   @type mode :: :tracer | :ast | :always
@@ -50,7 +53,7 @@ defmodule MixAffected.TestMap do
           unresolved: [String.t()],
           reads: [String.t()]
         }
-  @type impl :: {impl_file :: path, for_file :: path | nil}
+  @type impl :: {impl_file :: path, for_file :: path | nil, protocol_file :: path | nil}
   @type t :: %__MODULE__{tests: %{optional(path) => entry()}, impls: [impl()]}
 
   defstruct tests: %{}, impls: []
@@ -80,7 +83,8 @@ defmodule MixAffected.TestMap do
     with {:ok, binary} <- File.read(path),
          {:ok, {__MODULE__, @version, %{tests: tests, impls: impls}}}
          when is_map(tests) and is_list(impls) <- decode(binary),
-         true <- Enum.all?(Map.values(tests), &entry?/1) do
+         true <- Enum.all?(Map.values(tests), &entry?/1),
+         true <- Enum.all?(impls, &impl?/1) do
       {:ok, new(tests, impls)}
     else
       {:error, posix} when is_atom(posix) -> {:error, "unreadable:#{posix}"}
@@ -138,6 +142,13 @@ defmodule MixAffected.TestMap do
     do: mode in [:tracer, :ast, :always]
 
   defp entry?(_entry), do: false
+
+  defp impl?({impl_file, for_file, protocol_file}),
+    do: is_binary(impl_file) and path_or_nil?(for_file) and path_or_nil?(protocol_file)
+
+  defp impl?(_impl), do: false
+
+  defp path_or_nil?(path), do: is_nil(path) or is_binary(path)
 
   defp decode(binary) do
     {:ok, :erlang.binary_to_term(binary, [:safe])}

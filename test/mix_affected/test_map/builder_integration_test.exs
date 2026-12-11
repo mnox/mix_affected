@@ -75,8 +75,8 @@ defmodule MixAffected.TestMap.BuilderIntegrationTest do
         do: assert(entry.reads == [], file)
   end
 
-  test "records each project protocol impl with the file of the type it is for", %{map: map} do
-    assert map.impls == [{"lib/single_app/bag_enumerable.ex", "lib/single_app/bag.ex"}]
+  test "records each project protocol impl with the files of its type and protocol", %{map: map} do
+    assert map.impls == [{"lib/single_app/bag_enumerable.ex", "lib/single_app/bag.ex", nil}]
   end
 
   test "reads literal @affected_by and @moduletag affected_by: globs", %{map: map} do
