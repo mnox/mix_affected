@@ -401,6 +401,35 @@ defmodule MixAffected.CLIIntegrationTest do
     refute "test/single_app/actor_caller_test.exs" in tests
   end
 
+  test "impls for project types do not reach each other through their protocol" do
+    dir = FixtureProject.compiled!("single_app")
+
+    File.write!(Path.join(dir, "lib/single_app/actor.ex"), """
+    defprotocol SingleApp.Actor do
+      def id(actor)
+    end
+    """)
+
+    File.write!(Path.join(dir, "lib/single_app/actor_user.ex"), """
+    defimpl SingleApp.Actor, for: SingleApp.User do
+      def id(%SingleApp.User{name: name}), do: name
+    end
+    """)
+
+    File.write!(Path.join(dir, "lib/single_app/actor_bag.ex"), """
+    defimpl SingleApp.Actor, for: SingleApp.Bag do
+      def id(%SingleApp.Bag{}), do: :bag
+    end
+    """)
+
+    # The impls depend on the protocol at compile time; without an edge from
+    # the protocol to them, a User change stays away from Bag's dependents.
+    doc = json!(files(dir, ["lib/single_app/user.ex"], ["--format", "json"]))
+    assert %{"full_run" => false, "tests" => tests} = doc
+    assert "test/single_app/user_name_test.exs" in tests
+    refute "test/single_app/bag_size_test.exs" in tests
+  end
+
   test "a protocol impl the map does not know (added after a prebuilt map) forces a full run" do
     dir = FixtureProject.compiled!("single_app")
     map = Path.join(dir, "prebuilt/test_map.etf")

@@ -214,17 +214,24 @@ defmodule MixAffected.Run do
     Enum.find(selected, &(MapSet.member?(stale, &1) or not Map.has_key?(entries, &1)))
   end
 
-  # Protocol dispatch is invisible to xref: the type an impl is for, and the
-  # protocol every dispatch goes through, depend on the impl's file, so an
-  # affected impl affects the type's and the protocol's dependents.
+  # Protocol dispatch is invisible to xref: the type an impl is for depends
+  # on the impl's file, so an affected impl affects the type's dependents.
+  # An impl for a type outside the project has no type file; when its protocol
+  # is a project module, the protocol's file depends on the impl instead, since
+  # every dispatch to it calls the protocol. That edge is added only for such
+  # impls: the protocol's dependents include the protocol's other impls (they
+  # depend on it at compile time), so an edge for every impl would carry a
+  # change to one type into the dependents of every other type it is for.
   defp with_impls(nil, _impls), do: nil
 
   defp with_impls(graph, impls) do
+    in_graph? = &(is_binary(&1) and Graph.member?(graph, &1))
+
     edges =
       for {impl_file, for_file, protocol_file} <- impls,
-          dependent <- [for_file, protocol_file],
+          dependent <- [if(in_graph?.(for_file), do: for_file, else: protocol_file)],
           is_binary(dependent) and dependent != impl_file,
-          Graph.member?(graph, impl_file) and Graph.member?(graph, dependent),
+          in_graph?.(impl_file) and in_graph?.(dependent),
           uniq: true,
           do: {dependent, impl_file, :runtime}
 
@@ -252,7 +259,8 @@ defmodule MixAffected.Run do
   # An affected impl for a type outside the project (Integer, Any, a
   # dependency's struct) of a protocol outside it (String.Chars, Enumerable),
   # or whose files the graph no longer has, may be dispatched to from anywhere.
-  # A project protocol vouches for it: every dispatch calls the protocol.
+  # A project protocol vouches for it: every dispatch calls the protocol
+  # (`with_impls/2` makes the protocol's file depend on it).
   defp impls_vouched(_affected, _impls, nil), do: :ok
 
   defp impls_vouched(affected, impls, graph) do

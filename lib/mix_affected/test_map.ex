@@ -31,14 +31,14 @@ defmodule MixAffected.TestMap do
 
   `:impls` lists the project's protocol implementations as
   `{impl_file, for_file, protocol_file}`: protocol dispatch is a runtime lookup
-  no xref edge records, so selection treats both the `for:` type's file and
-  the protocol's file as depending on the impl file (`for_file` equals
-  `impl_file` for an impl in its type's own file or from `@derive`). Every
-  dispatch goes through the protocol module, so its dependents are everyone
-  who can reach the impl. `for_file` is `nil` when the type is not defined in
-  the project (`Integer`, `Any`, a dependency's struct) and `protocol_file` is
-  `nil` when the protocol is not (`Enumerable`, `String.Chars`): when both are
-  `nil`, nothing in the project can vouch for who dispatches to the impl.
+  no xref edge records, so selection treats the `for:` type's file as
+  depending on the impl file (`for_file` equals `impl_file` for an impl in its
+  type's own file or from `@derive`). `for_file` is `nil` when the type is not
+  defined in the project (`Integer`, `Any`, a dependency's struct): then the
+  protocol's file stands in for it, since every dispatch calls the protocol.
+  `protocol_file` is `nil` when the protocol is not defined in the project
+  either (`Enumerable`, `String.Chars`): then nothing in the project can vouch
+  for who dispatches to the impl.
   """
 
   @version 4
