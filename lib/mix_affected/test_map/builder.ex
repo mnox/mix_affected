@@ -30,7 +30,8 @@ defmodule MixAffected.TestMap.Builder do
   which is required before the test files are traced.
 
   Protocol impls among the project's `:modules` are recorded with the file
-  of the type they are for (`nil` when that type is not a project module).
+  of the type they are for and the file of their protocol (`nil` when that
+  type or protocol is not a project module).
   """
 
   alias MixAffected.Config
@@ -232,13 +233,14 @@ defmodule MixAffected.TestMap.Builder do
     end
   end
 
-  # {impl_file, for_file | nil} per project impl (for_file == impl_file when
-  # the impl sits in its type's file or comes from @derive).
+  # {impl_file, for_file | nil, protocol_file | nil} per project impl
+  # (for_file == impl_file when the impl sits in its type's file or comes from
+  # @derive; protocol_file is nil for a protocol outside the project).
   defp impls(modules, resolve) do
     modules
     |> Enum.filter(&(Code.ensure_loaded?(&1) and function_exported?(&1, :__impl__, 1)))
-    |> Enum.map(&{resolve.(&1), resolve.(&1.__impl__(:for))})
-    |> Enum.filter(fn {impl_file, _for_file} -> is_binary(impl_file) end)
+    |> Enum.map(&{resolve.(&1), resolve.(&1.__impl__(:for)), resolve.(&1.__impl__(:protocol))})
+    |> Enum.filter(fn {impl_file, _for_file, _protocol_file} -> is_binary(impl_file) end)
     |> Enum.uniq()
     |> Enum.sort()
   end

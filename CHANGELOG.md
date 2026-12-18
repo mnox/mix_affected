@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A protocol impl for a type outside the project (`for: Map`) no longer forces
+  a full run when its protocol is a project module: the protocol's file now
+  depends on such an impl, so selection picks the protocol's callers. This
+  covers an impl sharing a file with a sibling impl for a project struct (#1).
+  Impls for project types select what they did before. The test map format is
+  now version 4; older maps are rebuilt.
+
 ### Added
 
 - Issue and pull request templates, and docs and package builds in CI.

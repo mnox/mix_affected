@@ -300,7 +300,25 @@ defmodule MixAffected.CLIIntegrationTest do
     assert {:ok, _} = MixAffected.TestMap.read(map)
   end
 
-  test "a protocol impl for a type outside the project forces a full run" do
+  test "a protocol impl for an outside type of an outside protocol forces a full run" do
+    dir = FixtureProject.compiled!("single_app")
+
+    File.write!(Path.join(dir, "lib/single_app/tuple_chars.ex"), """
+    defimpl String.Chars, for: Tuple do
+      def to_string(_tuple), do: Integer.to_string(SingleApp.Leaf.value())
+    end
+    """)
+
+    # Changed directly, or reached through the closure (the impl calls Leaf).
+    for changed <- ["lib/single_app/tuple_chars.ex", "lib/single_app/leaf.ex"] do
+      doc = json!(files(dir, [changed], ["--format", "json"]))
+
+      assert %{"full_run" => true, "reason" => "unmapped_file:lib/single_app/tuple_chars.ex"} =
+               doc
+    end
+  end
+
+  test "a protocol impl for an outside type of a project protocol selects the protocol's dependents" do
     dir = FixtureProject.compiled!("single_app")
 
     File.write!(Path.join(dir, "lib/single_app/sizer.ex"), """
@@ -311,26 +329,105 @@ defmodule MixAffected.CLIIntegrationTest do
 
     File.write!(Path.join(dir, "lib/single_app/sizer_integer.ex"), """
     defimpl SingleApp.Sizer, for: Integer do
-      def size(_integer), do: 1
-    end
-    """)
-
-    # Changed directly, or reached through the closure (the impl calls Leaf).
-    doc = json!(files(dir, ["lib/single_app/sizer_integer.ex"], ["--format", "json"]))
-
-    assert %{"full_run" => true, "reason" => "unmapped_file:lib/single_app/sizer_integer.ex"} =
-             doc
-
-    File.write!(Path.join(dir, "lib/single_app/sizer_integer.ex"), """
-    defimpl SingleApp.Sizer, for: Integer do
       def size(_integer), do: SingleApp.Leaf.value()
     end
     """)
 
-    doc = json!(files(dir, ["lib/single_app/leaf.ex"], ["--format", "json"]))
+    File.write!(Path.join(dir, "lib/single_app/measure.ex"), """
+    defmodule SingleApp.Measure do
+      def of(term), do: SingleApp.Sizer.size(term)
+    end
+    """)
 
-    assert %{"full_run" => true, "reason" => "unmapped_file:lib/single_app/sizer_integer.ex"} =
-             doc
+    File.write!(Path.join(dir, "test/single_app/measure_test.exs"), """
+    defmodule SingleApp.MeasureTest do
+      use ExUnit.Case, async: true
+
+      test "of", do: assert(SingleApp.Measure.of(3) == 1)
+    end
+    """)
+
+    # Changed directly, or reached through the closure (the impl calls Leaf).
+    for changed <- ["lib/single_app/sizer_integer.ex", "lib/single_app/leaf.ex"] do
+      doc = json!(files(dir, [changed], ["--format", "json"]))
+      assert %{"full_run" => false, "tests" => tests} = doc
+      assert "test/single_app/measure_test.exs" in tests
+    end
+  end
+
+  # Issue #1: an impl for an outside type shares a file with an impl for a
+  # project struct, so a change reaching the struct reaches the impl file.
+  test "a sibling impl for a project struct does not turn a change into a full run" do
+    dir = FixtureProject.compiled!("single_app")
+
+    File.write!(Path.join(dir, "lib/single_app/actor.ex"), """
+    defprotocol SingleApp.Actor do
+      def id(actor)
+    end
+    """)
+
+    File.write!(Path.join(dir, "lib/single_app/actor_impl.ex"), """
+    defimpl SingleApp.Actor, for: Map do
+      def id(map), do: map[:id]
+    end
+
+    defimpl SingleApp.Actor, for: SingleApp.User do
+      def id(%SingleApp.User{name: name}), do: name
+    end
+    """)
+
+    File.write!(Path.join(dir, "lib/single_app/actor_caller.ex"), """
+    defmodule SingleApp.ActorCaller do
+      def id_of(actor), do: SingleApp.Actor.id(actor)
+    end
+    """)
+
+    File.write!(Path.join(dir, "test/single_app/actor_caller_test.exs"), """
+    defmodule SingleApp.ActorCallerTest do
+      use ExUnit.Case, async: true
+
+      test "id_of", do: assert(SingleApp.ActorCaller.id_of(%{id: 1}) == 1)
+    end
+    """)
+
+    doc = json!(files(dir, ["lib/single_app/user.ex"], ["--format", "json"]))
+    assert %{"full_run" => false, "tests" => tests} = doc
+    assert "test/single_app/user_name_test.exs" in tests
+    assert "test/single_app/actor_caller_test.exs" in tests
+    assert length(tests) < doc["total_test_files"]
+
+    doc = json!(files(dir, ["lib/single_app/leaf.ex"], ["--format", "json"]))
+    assert %{"full_run" => false, "tests" => tests} = doc
+    refute "test/single_app/actor_caller_test.exs" in tests
+  end
+
+  test "impls for project types do not reach each other through their protocol" do
+    dir = FixtureProject.compiled!("single_app")
+
+    File.write!(Path.join(dir, "lib/single_app/actor.ex"), """
+    defprotocol SingleApp.Actor do
+      def id(actor)
+    end
+    """)
+
+    File.write!(Path.join(dir, "lib/single_app/actor_user.ex"), """
+    defimpl SingleApp.Actor, for: SingleApp.User do
+      def id(%SingleApp.User{name: name}), do: name
+    end
+    """)
+
+    File.write!(Path.join(dir, "lib/single_app/actor_bag.ex"), """
+    defimpl SingleApp.Actor, for: SingleApp.Bag do
+      def id(%SingleApp.Bag{}), do: :bag
+    end
+    """)
+
+    # The impls depend on the protocol at compile time; without an edge from
+    # the protocol to them, a User change stays away from Bag's dependents.
+    doc = json!(files(dir, ["lib/single_app/user.ex"], ["--format", "json"]))
+    assert %{"full_run" => false, "tests" => tests} = doc
+    assert "test/single_app/user_name_test.exs" in tests
+    refute "test/single_app/bag_size_test.exs" in tests
   end
 
   test "a protocol impl the map does not know (added after a prebuilt map) forces a full run" do

@@ -503,16 +503,20 @@ build the map once on the main branch, cache it, and pass it in with
   in `test_helper.exs`): a test naming the mock references the behaviours it
   is for.
 * **Protocols** dispatch at runtime, so no xref edge reaches an impl. The
-  map records each project impl (`defimpl`, `@derive`) with the file of the
-  type it is for, and selection treats that file as depending on the impl:
-  changing `defimpl Enumerable, for: MyApp.Bag` affects `bag.ex` and
-  everything that depends on it. An affected impl for a type outside the
-  project (`Integer`, `Any`, a dependency's struct) is a full run
-  (`unmapped_file:<impl>`), as is a changed file defining an impl the map
-  has not recorded (added after a prebuilt map). Callers that only reach an
-  impl through the protocol module, never naming the type, are covered only
-  through the type's dependents; an impl retargeted to another `for:` after
-  a prebuilt map was built is attached to its old type.
+  map records each project impl (`defimpl`, `@derive`) with the files of the
+  type it is for and of its protocol, and selection treats the type's file as
+  depending on the impl: changing `defimpl Enumerable, for: MyApp.Bag` affects
+  `bag.ex` and everything that depends on it. For an impl for a type outside
+  the project (`Integer`, `Any`, a dependency's struct), the protocol's file
+  stands in for the type: changing `defimpl MyApp.Actor, for: Map` affects
+  every caller of `MyApp.Actor`, and through the protocol, its other impls and
+  their types' dependents. If the protocol is outside the project too
+  (`defimpl String.Chars, for: Tuple`), an affected impl is a full run
+  (`unmapped_file:<impl>`), as is a changed file defining an impl the map has
+  not recorded (added after a prebuilt map). Callers that only reach an impl
+  for a project type through the protocol module, never naming the type, are
+  covered only through the type's dependents; an impl retargeted to another
+  `for:` after a prebuilt map was built is attached to its old type.
 * **Runtime configuration** (`Application.get_env/2`) is not tracked; that is
   why `config/**` is a global invalidation.
 * **External resources** (`.heex`, `.po`, `@external_resource` files, priv
